@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador de cajas diarias 2027</title>
+<meta name="claude:search" content="Herramienta para generar planillas de caja diarias en Excel. Subís una plantilla .xlsx, elegís un rango de fechas de 2027 y descarga un ZIP con un archivo por cada día hábil de Argentina, con la fecha cargada. Incluye feriados nacionales editables y la opción de sacar días a mano.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{--bg:#f4f2ee;--card:#fff;--ink:#1d2430;--mut:#6b7280;--line:#e3dfd8;--acc:#1f5f4a;--acc2:#e8f1ed;--warn:#a5481d;--off:#f1ece4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:28px 18px 60px}
+header h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}
+header p{margin:0 0 22px;color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+.card h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:0 0 12px;display:flex;gap:8px;align-items:center}
+.num{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-size:12px;letter-spacing:0}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--acc);background:var(--acc2)}
+.drop strong{display:block;font-size:16px}
+.drop small{color:var(--mut)}
+.ok{color:var(--acc);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--mut)}
+input,select{font:inherit;color:var(--ink);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+input[type=date]{min-width:160px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;user-select:none}
+.chip:hover{border-color:var(--acc)}
+.days{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:6px;margin-top:12px;max-height:340px;overflow:auto}
+.day{border:1px solid #cfe2da;background:var(--acc2);border-radius:8px;padding:6px 8px;font-size:13px;cursor:pointer;user-select:none}
+.day b{display:block;font-size:11px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
+.day.off{background:var(--off);border-color:var(--line);color:#a8a29e;text-decoration:line-through}
+.day.off b{color:#a8a29e}
+.hol{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:4px 16px;margin-top:6px}
+.hol label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px}
+.hol .f{color:var(--mut);font-variant-numeric:tabular-nums;min-width:78px}
+.x{border:0;background:none;color:var(--warn);cursor:pointer;font-size:16px;padding:0 4px}
+.note{font-size:13px;color:var(--mut);margin:10px 0 0}
+.warn{color:var(--warn)}
+.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:12px 22px;cursor:pointer;background:var(--acc);color:#fff}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sec{background:#fff;color:var(--acc);border:1px solid var(--acc);padding:8px 14px;font-weight:500}
+.summary{font-size:15px}
+.summary strong{font-size:22px}
+.bar{height:6px;background:var(--line);border-radius:6px;overflow:hidden;margin-top:12px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .1s}
+details summary{cursor:pointer;color:var(--acc);font-size:14px;margin-top:4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Generador de cajas diarias</h1>
+  <p>Subí la plantilla, elegí el rango de fechas y te bajás un ZIP con un Excel por cada día hábil de 2027 en Argentina.</p>
+</header>
+
+<section class="card">
+  <h2><span class="num">1</span> Plantilla</h2>
+  <div class="drop" id="drop">
+    <strong id="dropTxt">Arrastrá acá la plantilla (.xlsx) o hacé clic para elegirla</strong>
+    <small>Se procesa todo en tu navegador: el archivo no se sube a ningún lado.</small>
+  </div>
+  <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
+  <div class="row" id="cfg" style="margin-top:14px;display:none">
+    <label>Hoja donde va la fecha<select id="hoja"></select></label>
+    <label>Celda de la fecha<input id="celda" value="D2" size="6"></label>
+    <label>Nombre de cada archivo<input id="prefijo" value="Caja " size="14"></label>
+    <span class="note" id="ejemplo"></span>
+  </div>
+</section>
+
+<section class="card">
+  <h2><span class="num">2</span> Rango de fechas</h2>
+  <div class="row">
+    <label>Desde<input type="date" id="desde" min="2027-01-01" max="2027-12-31" value="2027-01-01"></label>
+    <label>Hasta<input type="date" id="hasta" min="2027-01-01" max="2027-12-31" value="2027-01-31"></label>
+  </div>
+  <div class="chips" id="meses"></div>
+</section>
+
+<section class="card">
+  <h2><span class="num">3</span> Días que se van a armar</h2>
+  <div class="summary" id="resumen"></div>
+  <div class="days" id="dias"></div>
+  <p class="note">Tocá un día para sacarlo (o volver a incluirlo).</p>
+  <details>
+    <summary>Feriados y días no hábiles 2027</summary>
+    <div class="hol" id="feriados"></div>
+    <div class="row" style="margin-top:12px">
+      <label>Agregar día no hábil (ej. puente turístico)<input type="date" id="extraFecha" min="2027-01-01" max="2027-12-31"></label>
+      <label>Motivo<input id="extraMotivo" placeholder="Puente turístico" size="18"></label>
+      <button class="btn sec" id="extraAdd">Agregar</button>
+    </div>
+    <p class="note">Los puentes turísticos de 2027 todavía no fueron publicados por el Gobierno: cuando salgan, agregalos acá y quedan guardados en este navegador. Feriados que caen sábado o domingo (1/5, 20/6, 20/11 y 25/12) no hace falta cargarlos.</p>
+  </details>
+</section>
+
+<section class="card">
+  <h2><span class="num">4</span> Descargar</h2>
+  <button class="btn" id="go" disabled>Generar ZIP</button>
+  <button class="btn sec" id="otra" style="display:none;margin-left:8px">Descargar de nuevo</button>
+  <span class="note" id="estado" style="margin-left:10px"></span>
+  <div class="bar" id="bar"><i></i></div>
+</section>
+</div>
+<script>
+// ===== Núcleo: feriados, días hábiles y armado de cada Excel =====
+const FERIADOS_2027 = [
+  ["2027-01-01", "Año Nuevo"],
+  ["2027-02-08", "Carnaval"],
+  ["2027-02-09", "Carnaval"],
+  ["2027-03-24", "Día de la Memoria"],
+  ["2027-03-25", "Jueves Santo (no laborable)", "jueves"],
+  ["2027-03-26", "Viernes Santo"],
+  ["2027-04-02", "Malvinas"],
+  ["2027-05-25", "Revolución de Mayo"],
+  ["2027-06-21", "Güemes (trasladado del 17/6)"],
+  ["2027-07-09", "Independencia"],
+  ["2027-08-16", "San Martín (trasladado del 17/8)"],
+  ["2027-10-11", "Diversidad Cultural (trasladado del 12/10)"],
+  ["2027-12-08", "Inmaculada Concepción"],
+];
+// Caen en fin de semana (no afectan): 1/5, 20/6, 20/11, 25/12
+
+function isoDe(d) {
+  return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-" + String(d.getUTCDate()).padStart(2, "0");
+}
+function fechaUTC(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)); }
+
+function diasHabiles(desde, hasta, noHabiles) {
+  const out = [];
+  const set = new Set(noHabiles);
+  for (let d = fechaUTC(desde); d <= fechaUTC(hasta); d = new Date(d.getTime() + 864e5)) {
+    const dow = d.getUTCDay();
+    const iso = isoDe(d);
+    if (dow === 0 || dow === 6 || set.has(iso)) continue;
+    out.push(iso);
+  }
+  return out;
+}
+
+function serialExcel(iso) { return Math.round((fechaUTC(iso) - Date.UTC(1899, 11, 30)) / 864e5); }
+
+function colNum(letras) { let n = 0; for (const ch of letras) n = n * 26 + (ch.charCodeAt(0) - 64); return n; }
+function partirRef(ref) { const m = /^([A-Z]+)(\d+)$/.exec(ref.toUpperCase().trim()); if (!m) return null; return { col: m[1], fila: +m[2], ref: m[1] + m[2] }; }
+
+// Lee hojas del libro: [{nombre, path}]
+async function leerHojas(zip) {
+  const wb = await zip.file("xl/workbook.xml").async("string");
+  const relsTxt = await zip.file("xl/_rels/workbook.xml.rels").async("string");
+  const rels = {};
+  for (const m of relsTxt.matchAll(/<Relationship\b[^>]*>/g)) {
+    const id = /\bId="([^"]+)"/.exec(m[0]); const t = /\bTarget="([^"]+)"/.exec(m[0]);
+    if (id && t) rels[id[1]] = t[1];
+  }
+  const hojas = [];
+  for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
+    const nombre = /\bname="([^"]+)"/.exec(m[0]); const rid = /\br:id="([^"]+)"/.exec(m[0]) || /\bid="([^"]+)"/.exec(m[0]);
+    if (!nombre || !rid || !rels[rid[1]]) continue;
+    let t = rels[rid[1]];
+    let path = t.startsWith("/") ? t.slice(1) : "xl/" + t.replace(/^\.\//, "");
+    hojas.push({ nombre: desescapar(nombre[1]), path });
+  }
+  return hojas;
+}
+function desescapar(s) { return s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'"); }
+
+// Escribe un número en una celda del XML de la hoja, conservando su estilo (formato de fecha)
+function ponerNumero(xml, ref, valor) {
+  const { col, fila } = partirRef(ref);
+  const R = col + fila;
+  const reCelda = new RegExp('<c\\b(?=[^>]*\\br="' + R + '")([^>]*?)(?:/>|>([\\s\\S]*?)</c>)');
+  const m = reCelda.exec(xml);
+  if (m) {
+    let attrs = m[1].replace(/\s+t="[^"]*"/, "").replace(/\s*\/$/, "");
+    return xml.slice(0, m.index) + "<c" + attrs + "><v>" + valor + "</v></c>" + xml.slice(m.index + m[0].length);
+  }
+  const nueva = '<c r="' + R + '"><v>' + valor + "</v></c>";
+  const reFila = new RegExp('<row\\b(?=[^>]*\\br="' + fila + '")[^>]*?(?:/>|>([\\s\\S]*?)</row>)');
+  const f = reFila.exec(xml);
+  if (f) {
+    const abre = /^<row\b[^>]*?(?=\/?>)/.exec(f[0])[0];
+    let celdas = f[1] || "";
+    // insertar en orden de columna
+    let pos = celdas.length;
+    for (const c of celdas.matchAll(/<c\b[^>]*\br="([A-Z]+)\d+"/g)) {
+      if (colNum(c[1]) > colNum(col)) { pos = c.index; break; }
+    }
+    celdas = celdas.slice(0, pos) + nueva + celdas.slice(pos);
+    const filaNueva = abre + ">" + celdas + "</row>";
+    return xml.slice(0, f.index) + filaNueva + xml.slice(f.index + f[0].length);
+  }
+  // crear fila en orden
+  const filaXml = '<row r="' + fila + '">' + nueva + "</row>";
+  let pos = -1;
+  for (const r of xml.matchAll(/<row\b[^>]*\br="(\d+)"/g)) { if (+r[1] > fila) { pos = r.index; break; } }
+  if (pos >= 0) return xml.slice(0, pos) + filaXml + xml.slice(pos);
+  if (/<sheetData\s*\/>/.test(xml)) return xml.replace(/<sheetData\s*\/>/, "<sheetData>" + filaXml + "</sheetData>");
+  return xml.replace("</sheetData>", filaXml + "</sheetData>");
+}
+
+// Fuerza que Excel recalcule las fórmulas al abrir
+function forzarRecalculo(wbXml) {
+  if (/<calcPr\b/.test(wbXml)) {
+    return wbXml.replace(/<calcPr\b([^>]*?)(\/?)>/, (all, a, slash) => {
+      a = a.replace(/\s+fullCalcOnLoad="[^"]*"/, "");
+      return "<calcPr" + a + ' fullCalcOnLoad="1"' + slash + ">";
+    });
+  }
+  return wbXml.replace("</workbook>", '<calcPr fullCalcOnLoad="1"/></workbook>');
+}
+
+async function armarCaja(JSZipLib, buffer, hojaPath, celda, iso) {
+  const z = await JSZipLib.loadAsync(buffer);
+  const xml = await z.file(hojaPath).async("string");
+  z.file(hojaPath, ponerNumero(xml, celda, serialExcel(iso)));
+  const wb = await z.file("xl/workbook.xml").async("string");
+  z.file("xl/workbook.xml", forzarRecalculo(wb));
+  if (z.file("xl/calcChain.xml")) { /* no se toca: las fórmulas no cambian */ }
+  return z.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+
+// ===== Interfaz =====
+const $ = id => document.getElementById(id);
+const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+const DIAS = ["dom","lun","mar","mié","jue","vie","sáb"];
+const LS = "cajas2027:v1";
+let st = { extras: [], apagados: [], excluidos: [], hoja: "CAJA", celda: "D2", prefijo: "Caja " };
+try { Object.assign(st, JSON.parse(localStorage.getItem(LS) || "{}")); } catch (e) {}
+function guardar() { try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} }
+
+let plantilla = null, nombrePlantilla = "", hojas = [];
+
+$("celda").value = st.celda; $("prefijo").value = st.prefijo;
+
+function ddmmyyyy(iso) { const [y, m, d] = iso.split("-"); return d + "-" + m + "-" + y; }
+function nombreArchivo(iso) {
+  const p = ($("prefijo").value || "").replace(/[\\/:*?"<>|]/g, "");
+  return (p + ddmmyyyy(iso)).trim() + ".xlsx";
+}
+
+// Meses rápidos
+MESES.forEach((m, i) => {
+  const b = document.createElement("span"); b.className = "chip"; b.textContent = m;
+  b.onclick = () => {
+    const mm = String(i + 1).padStart(2, "0");
+    const ult = new Date(Date.UTC(2027, i + 1, 0)).getUTCDate();
+    $("desde").value = "2027-" + mm + "-01"; $("hasta").value = "2027-" + mm + "-" + ult; render();
+  };
+  $("meses").appendChild(b);
+});
+const todo = document.createElement("span"); todo.className = "chip"; todo.textContent = "Todo 2027";
+todo.onclick = () => { $("desde").value = "2027-01-01"; $("hasta").value = "2027-12-31"; render(); };
+$("meses").appendChild(todo);
+
+function listaFeriados() {
+  return FERIADOS_2027.map(f => ({ iso: f[0], motivo: f[1], extra: false }))
+    .concat(st.extras.map(e => ({ iso: e.iso, motivo: e.motivo, extra: true })))
+    .sort((a, b) => a.iso.localeCompare(b.iso));
+}
+function noHabiles() { return listaFeriados().filter(f => !st.apagados.includes(f.iso)).map(f => f.iso); }
+
+function renderFeriados() {
+  const cont = $("feriados"); cont.innerHTML = "";
+  listaFeriados().forEach(f => {
+    const l = document.createElement("label");
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !st.apagados.includes(f.iso);
+    cb.onchange = () => { st.apagados = cb.checked ? st.apagados.filter(x => x !== f.iso) : st.apagados.concat(f.iso); guardar(); render(); };
+    const fe = document.createElement("span"); fe.className = "f";
+    const d = fechaUTC(f.iso); fe.textContent = DIAS[d.getUTCDay()] + " " + f.iso.slice(8) + "/" + f.iso.slice(5, 7);
+    const t = document.createElement("span"); t.textContent = f.motivo;
+    l.append(cb, fe, t);
+    if (f.extra) {
+      const x = document.createElement("button"); x.className = "x"; x.title = "Quitar"; x.textContent = "×";
+      x.onclick = e => { e.preventDefault(); st.extras = st.extras.filter(z => z.iso !== f.iso); guardar(); render(); };
+      l.appendChild(x);
+    }
+    cont.appendChild(l);
+  });
+}
+
+$("extraAdd").onclick = () => {
+  const iso = $("extraFecha").value; if (!iso || !iso.startsWith("2027")) return;
+  if (!listaFeriados().some(f => f.iso === iso)) st.extras.push({ iso, motivo: $("extraMotivo").value || "Día no hábil" });
+  $("extraFecha").value = ""; $("extraMotivo").value = ""; guardar(); render();
+};
+
+function diasSeleccionados() {
+  let d = $("desde").value, h = $("hasta").value;
+  if (!d || !h) return { todos: [], elegidos: [] };
+  if (d > h) [d, h] = [h, d];
+  if (d < "2027-01-01") d = "2027-01-01"; if (h > "2027-12-31") h = "2027-12-31";
+  const todos = diasHabiles(d, h, noHabiles());
+  return { todos, elegidos: todos.filter(x => !st.excluidos.includes(x)) };
+}
+
+function render() {
+  renderFeriados();
+  const { todos, elegidos } = diasSeleccionados();
+  const cont = $("dias"); cont.innerHTML = "";
+  todos.forEach(iso => {
+    const d = fechaUTC(iso);
+    const el = document.createElement("div"); el.className = "day" + (st.excluidos.includes(iso) ? " off" : "");
+    el.innerHTML = "<b>" + DIAS[d.getUTCDay()] + "</b>" + iso.slice(8) + " " + MESES[d.getUTCMonth()];
+    el.onclick = () => { st.excluidos = st.excluidos.includes(iso) ? st.excluidos.filter(x => x !== iso) : st.excluidos.concat(iso); guardar(); render(); };
+    cont.appendChild(el);
+  });
+  $("resumen").innerHTML = todos.length
+    ? "<strong>" + elegidos.length + "</strong> " + (elegidos.length === 1 ? "archivo" : "archivos") + " · días hábiles en el rango: " + todos.length + (todos.length !== elegidos.length ? " (" + (todos.length - elegidos.length) + " sacados a mano)" : "")
+    : '<span class="warn">No hay días hábiles en ese rango.</span>';
+  $("ejemplo").textContent = elegidos.length ? "Ej.: " + nombreArchivo(elegidos[0]) : "";
+  $("go").disabled = !plantilla || !elegidos.length;
+  if (!plantilla) $("estado").textContent = "Primero subí la plantilla.";
+  else if ($("estado").dataset.lock !== "1") $("estado").textContent = "";
+}
+["desde", "hasta"].forEach(id => $(id).addEventListener("change", render));
+$("prefijo").addEventListener("input", () => { st.prefijo = $("prefijo").value; guardar(); render(); });
+$("celda").addEventListener("input", () => { st.celda = $("celda").value.toUpperCase(); guardar(); });
+$("hoja").addEventListener("change", () => { st.hoja = $("hoja").value; guardar(); });
+
+// Carga de plantilla
+const drop = $("drop");
+drop.onclick = () => $("file").click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) cargar(e.dataTransfer.files[0]); };
+$("file").onchange = e => { if (e.target.files[0]) cargar(e.target.files[0]); e.target.value = ""; };
+
+async function cargar(f) {
+  try {
+    const buf = await f.arrayBuffer();
+    const z = await JSZip.loadAsync(buf);
+    hojas = await leerHojas(z);
+    if (!hojas.length) throw new Error("sin hojas");
+    plantilla = buf; nombrePlantilla = f.name;
+    const sel = $("hoja"); sel.innerHTML = "";
+    hojas.forEach(h => { const o = document.createElement("option"); o.value = h.nombre; o.textContent = h.nombre; sel.appendChild(o); });
+    const pref = hojas.find(h => h.nombre === st.hoja) || hojas.find(h => /caja/i.test(h.nombre)) || hojas[0];
+    sel.value = pref.nombre; st.hoja = pref.nombre; guardar();
+    $("dropTxt").innerHTML = '<span class="ok">✓ ' + f.name.replace(/</g, "&lt;") + "</span> — clic para cambiarla";
+    $("cfg").style.display = "flex";
+    render();
+  } catch (e) {
+    plantilla = null; $("dropTxt").innerHTML = '<span class="warn">No pude leer ese archivo. Tiene que ser un Excel .xlsx.</span>'; render();
+  }
+}
+
+let ultimo = null;
+async function bajar() {
+  if (!ultimo) return;
+  $("estado").dataset.lock = "1";
+  let dl = null;
+  try { dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch (e) {}
+  try {
+    if (dl) {
+      await dl.save({ filename: ultimo.nombre, data: ultimo.blob });
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(ultimo.blob); a.download = ultimo.nombre;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    $("estado").textContent = "✓ Listo: " + ultimo.n + " archivos en " + ultimo.nombre;
+  } catch (e) {
+    $("estado").textContent = e && e.code === "declined" ? "Descarga cancelada. Podés bajarlo de nuevo." : "No se pudo descargar (" + ((e && (e.code || e.message)) || e) + ").";
+  }
+  $("otra").style.display = "inline-block";
+}
+$("go").onclick = async () => {
+  const { elegidos } = diasSeleccionados();
+  const ref = partirRef($("celda").value || "");
+  if (!ref) { $("estado").textContent = "La celda no es válida (ej. D2)."; return; }
+  const hoja = hojas.find(h => h.nombre === $("hoja").value);
+  $("go").disabled = true; $("estado").dataset.lock = "1";
+  const bar = $("bar"); bar.style.display = "block";
+  try {
+    const out = new JSZip();
+    for (let i = 0; i < elegidos.length; i++) {
+      const bytes = await armarCaja(JSZip, plantilla, hoja.path, ref.ref, elegidos[i]);
+      out.file(nombreArchivo(elegidos[i]), bytes);
+      bar.firstChild.style.width = ((i + 1) / elegidos.length * 90) + "%";
+      $("estado").textContent = "Armando " + (i + 1) + " de " + elegidos.length + "…";
+    }
+    $("estado").textContent = "Comprimiendo…";
+    const blob = await out.generateAsync({ type: "blob", compression: "STORE" });
+    bar.firstChild.style.width = "100%";
+    ultimo = { blob, nombre: "Cajas " + ddmmyyyy(elegidos[0]) + " a " + ddmmyyyy(elegidos[elegidos.length - 1]) + ".zip", n: elegidos.length };
+    await bajar();
+  } catch (e) {
+    $("estado").textContent = "Hubo un error armando los archivos: " + (e.message || e);
+  }
+  $("estado").dataset.lock = "0"; $("go").disabled = false;
+  setTimeout(() => { bar.style.display = "none"; bar.firstChild.style.width = "0"; }, 1500);
+};
+
+render();
+$("otra").onclick = bajar;
+</script></body></html>
